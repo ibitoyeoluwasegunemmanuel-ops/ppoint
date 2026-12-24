@@ -11,7 +11,7 @@
     "buildings:seed": "node src/scripts/seedAutoDetectedBuildings.js",
     "start": "node src/app.js",
     "dev": "nodemon src/app.js",
-    "test": "node --test test/apiPlatform.test.js",
+    "test": "node --test test/apiPlatform.test.js test/passwordResetHardening.test.js test/emailConfig.test.js",
     "test:db": "node --test test/postgresPersistence.test.js",
     "test:redis": "node --test test/redisRateLimit.test.js",
     "test:postgis": "node --test test/postgisStaging.test.js"

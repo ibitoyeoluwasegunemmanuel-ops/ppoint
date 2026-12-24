@@ -365,6 +365,43 @@ test('PostGIS staging integration', async (t) => {
     assert.equal(count.rows[0].total, 1, 'proximity check must not create a duplicate address');
   });
 
+  await t.test('geographic regression keeps SRID 4326, longitude/latitude order, distances, and radius filtering', async () => {
+    const row = await pool.query(
+      `SELECT ST_SRID(location) AS srid, ST_IsValid(location) AS valid,
+              ST_X(location) AS lng, ST_Y(location) AS lat
+       FROM addresses WHERE id = $1`,
+      [generatedAddressId]
+    );
+    assert.equal(Number(row.rows[0].srid), 4326);
+    assert.equal(row.rows[0].valid, true);
+    assert.ok(Math.abs(Number(row.rows[0].lng) - 3.34889) < 1e-6, 'longitude must stay in the X coordinate');
+    assert.ok(Math.abs(Number(row.rows[0].lat) - 6.599475) < 1e-6, 'latitude must stay in the Y coordinate');
+
+    const far = await pool.query(
+      `SELECT ST_Distance(location::geography, ST_SetSRID(ST_MakePoint($1, $2), 4326)::geography) AS meters
+       FROM addresses WHERE id = $3`,
+      [3.36, 6.61, generatedAddressId]
+    );
+    const farMeters = Number(far.rows[0].meters);
+    assert.ok(farMeters > 1500 && farMeters < 2000, `expected about 1.7 km, got ${farMeters} m`);
+
+    // A radius around a far point must exclude the stored address.
+    const excluded = await pool.query(
+      `SELECT COUNT(*)::int AS total FROM addresses
+       WHERE ST_DWithin(location::geography, ST_SetSRID(ST_MakePoint($1, $2), 4326)::geography, $3)`,
+      [3.36, 6.61, 100]
+    );
+    assert.equal(excluded.rows[0].total, 0);
+
+    // A 50 m radius around the stored point must include exactly this address.
+    const included = await pool.query(
+      `SELECT COUNT(*)::int AS total FROM addresses
+       WHERE ST_DWithin(location::geography, ST_SetSRID(ST_MakePoint($1, $2), 4326)::geography, $3)`,
+      [3.34890, 6.59948, 50]
+    );
+    assert.equal(included.rows[0].total, 1);
+  });
+
   await t.test('address resolution, public lookup, and bulk resolve work with PostGIS rows', async () => {
     const resolved = await request(`/api/v1/addresses/${generatedCode}`, { apiKey: developerApiKey });
     assert.equal(resolved.status, 200, JSON.stringify(resolved.body));

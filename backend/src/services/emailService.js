@@ -2,7 +2,8 @@
  * Email delivery for transactional messages.
  * Providers (first configured wins):
  *   1. Resend HTTP API (RESEND_API_KEY + EMAIL_FROM)
- *   2. SMTP (SMTP_HOST + EMAIL_FROM, optional SMTP_PORT/SMTP_USER/SMTP_PASS/SMTP_SECURE)
+ *   2. SMTP (SMTP_HOST + EMAIL_FROM, optional SMTP_PORT/SMTP_USER/SMTP_PASSWORD/SMTP_SECURE)
+ *      SMTP_PASS is accepted only as a backward-compatible alias for SMTP_PASSWORD.
  *   3. Signed delivery webhook (EMAIL_WEBHOOK_URL, optional EMAIL_WEBHOOK_SECRET)
  *   4. Outbox sink for automated tests and explicit local development
  *      (NODE_ENV=test or EMAIL_DELIVERY_MODE=outbox)
@@ -25,7 +26,7 @@ export const getEmailDeliveryMode = () => {
   if (process.env.EMAIL_WEBHOOK_URL) {
     return 'webhook';
   }
-  if (process.env.NODE_ENV === 'test' || process.env.EMAIL_DELIVERY_MODE === 'outbox') {
+  if (process.env.NODE_ENV !== 'production' && (process.env.NODE_ENV === 'test' || process.env.EMAIL_DELIVERY_MODE === 'outbox')) {
     return 'outbox';
   }
   return 'none';
@@ -39,14 +40,19 @@ export const clearTestOutbox = () => {
   testOutbox.length = 0;
 };
 
+export const getSmtpConfig = () => ({
+  host: process.env.SMTP_HOST,
+  port: Number(process.env.SMTP_PORT || 587),
+  secure: process.env.SMTP_SECURE === 'true' || Number(process.env.SMTP_PORT || 587) === 465,
+  // SMTP_PASSWORD is the documented primary variable. SMTP_PASS is a legacy alias.
+  auth: process.env.SMTP_USER
+    ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASSWORD || process.env.SMTP_PASS || '' }
+    : undefined,
+});
+
 const getSmtpTransport = () => {
   if (!smtpTransport) {
-    smtpTransport = nodemailer.createTransport({
-      host: process.env.SMTP_HOST,
-      port: Number(process.env.SMTP_PORT || 587),
-      secure: process.env.SMTP_SECURE === 'true' || Number(process.env.SMTP_PORT || 587) === 465,
-      auth: process.env.SMTP_USER ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS || '' } : undefined,
-    });
+    smtpTransport = nodemailer.createTransport(getSmtpConfig());
   }
   return smtpTransport;
 };

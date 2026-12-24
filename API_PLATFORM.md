@@ -216,10 +216,12 @@ locks the token, marks it used, deletes sibling tokens, and revokes all sessions
 for that account. API responses are always generic and never include tokens.
 
 Reset emails use `emailService.js`: Resend HTTP (`RESEND_API_KEY` +
-`EMAIL_FROM`), SMTP via `nodemailer` (`SMTP_HOST` + `EMAIL_FROM`), or a signed
+`EMAIL_FROM`), SMTP via `nodemailer` (`SMTP_HOST` + `EMAIL_FROM`, with
+`SMTP_USER` and `SMTP_PASSWORD`; `SMTP_PASS` is a legacy alias), or a signed
 webhook (`EMAIL_WEBHOOK_URL`, optional `EMAIL_WEBHOOK_SECRET`). Tests use an
-in-memory outbox (`EMAIL_DELIVERY_MODE=outbox`). Production startup fails when
-no email provider is configured. Tokens and email bodies are not logged.
+in-memory outbox (`EMAIL_DELIVERY_MODE=outbox`), which is disabled when
+`NODE_ENV=production`. Production startup fails when no email provider is
+configured. Tokens and email bodies are not logged.
 
 ## 9. Tests
 
@@ -231,9 +233,13 @@ npm run test:redis       # Redis distributed rate-limit tests
 npm run test:postgis     # isolated PostGIS staging tests
 ```
 
-`backend/test/apiPlatform.test.js` covers admin and developer login, password
-reset (generic response, email outbox, single-use, replay rejection, expiry
-handling, session revocation), registration, payment approval, plan scopes,
+`backend/test/apiPlatform.test.js`, `backend/test/passwordResetHardening.test.js`,
+and `backend/test/emailConfig.test.js` cover admin and developer login,
+password reset (generic response, email outbox, single-use, replay rejection,
+token expiry, account binding, session revocation, cross-endpoint rejection),
+production email provider selection, Resend request format, SMTP variable
+precedence, and production outbox rejection. The suite also covers
+registration, payment approval, plan scopes,
 API key management, P-Point create/resolve, bulk resolve, route, logistics
 verify, usage analytics, rate limiting, building detection, malformed JSON,
 and protected routes.

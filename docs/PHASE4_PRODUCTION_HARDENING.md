@@ -28,8 +28,12 @@ steps in section 7 first.
 - Email delivery is in `backend/src/services/emailService.js`:
   - Resend HTTP: `RESEND_API_KEY` and `EMAIL_FROM`.
   - SMTP: `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `EMAIL_FROM`.
+    `SMTP_PASS` is still accepted as a backward-compatible alias, but
+    `SMTP_PASSWORD` is the primary documented variable.
   - Signed webhook hook: `EMAIL_WEBHOOK_URL` and optional `EMAIL_WEBHOOK_SECRET`.
   - Test/dev outbox: `EMAIL_DELIVERY_MODE=outbox` or `NODE_ENV=test`.
+    Outbox mode is disabled when `NODE_ENV=production`, so production startup
+    fails instead of silently skipping real email.
 - Production startup fails when no email provider is configured. Failed email
   delivery deletes the new token so it cannot be used unseen.
 - Token values and email bodies are not logged.
@@ -122,10 +126,10 @@ Commands run in `backend/` unless noted:
 
 | Test | Command | Result |
 | --- | --- | --- |
-| In-memory API platform | `npm test` | 19 pass, 0 fail |
+| In-memory API, reset hardening, and email config | `npm test` | 29 pass, 0 fail |
 | PostgreSQL persistence + restart | `npm run test:db` | 8 pass, 0 fail |
 | Redis distributed limits | `REDIS_SERVER_BIN=... npm run test:redis` | 4 pass, 0 fail |
-| PostGIS staging | `POSTGIS_PG_BIN=/tmp/phase4tools/pgpostgis/bin npm run test:postgis` | 8 pass, 0 fail |
+| PostGIS staging + geographic regression | `POSTGIS_PG_BIN=/tmp/phase4tools/pgpostgis/bin npm run test:postgis` | 9 pass, 0 fail |
 | Frontend build | `cd frontend && npm run build` | Pass |
 
 Screenshots are in `docs/screenshots/phase4/` (desktop and mobile views for
@@ -135,11 +139,12 @@ admin and developer reset flows and dashboards).
 
 Remaining issues:
 
-1. PostGIS staging ran with a local conda PostgreSQL + PostGIS binary and a
-   private Redis binary. Add PostGIS and Redis services to staging CI and run
-   `test:postgis` and `test:redis` there.
+1. The GitHub CI workflow now installs Redis and PostGIS and runs `npm test`,
+   `test:redis`, and `test:postgis`. The first CI run on the pull request still
+   needs to be checked. Local Phase 4 runs used private Redis and PostGIS
+   binaries.
 2. Production needs a real email provider account and verified sender domain.
-   No provider key is in the repository.
+   No provider key is in the repository. Resend live delivery is not yet tested.
 3. Production needs a Redis deployment (`REDIS_URL`). The memory fallback is
    only for development and single-instance operation.
 4. Production database migrations must be approved, backed up, and run in a
@@ -169,3 +174,29 @@ Recommended deployment steps:
    mobile, including the `?resetToken=` reset link flow.
 9. Monitor 5xx errors, 429 responses, email delivery failures, and Redis
    connection errors after release.
+
+## 8. Resend production test requirements
+
+Resend is the primary email provider. The code path is ready and tested with a
+mocked HTTP response. Live delivery needs these settings in the staging or
+production environment (never in Git):
+
+- `RESEND_API_KEY`: Resend API key, stored as a secret in the hosting provider.
+- `EMAIL_FROM`: sender on a domain verified in Resend, for example
+  `PPOINT <no-reply@ppoint.online>`. Verify SPF and DKIM DNS records first.
+- `PUBLIC_APP_URL`: public frontend origin used in reset links, for example
+  `https://ppoint.online` or the staging frontend URL.
+- `NODE_ENV=production` on production. Do not set `EMAIL_DELIVERY_MODE=outbox`.
+
+When `RESEND_API_KEY` and `EMAIL_FROM` are set, Resend takes priority over SMTP
+and webhook delivery. To test live delivery:
+
+1. Save the secrets in the hosting environment. Do not print or commit them.
+2. Request a reset for one real admin account and one real developer account.
+3. Confirm both emails arrive from the verified sender.
+4. Open each link, complete the reset, and try the link a second time. The
+   second use must return `400`.
+5. Confirm the old password fails and the new password succeeds.
+
+No Resend key or verified sender exists in this environment yet, so live
+Resend delivery remains unverified.

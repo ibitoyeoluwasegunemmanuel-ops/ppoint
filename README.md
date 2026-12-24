@@ -77,7 +77,7 @@ npm run test:postgis     # isolated PostGIS staging tests (needs POSTGIS_PG_BIN)
 
 - Backend deployment requires `DATABASE_URL`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD`. `ADMIN_PASSWORD` is bootstrap only; it does not overwrite an existing admin password after a reset.
 - Set `REDIS_URL` for shared rate limiting across app instances. Without Redis, the app falls back to per-process limits and logs a warning.
-- Set `EMAIL_FROM` and one email provider: `RESEND_API_KEY`, SMTP (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`), or a signed `EMAIL_WEBHOOK_URL`. Production startup fails when no provider is configured. Use `EMAIL_DELIVERY_MODE=outbox` only for tests.
+- Set `EMAIL_FROM` and one email provider: `RESEND_API_KEY`, SMTP (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`; `SMTP_PASS` is a legacy alias), or a signed `EMAIL_WEBHOOK_URL`. Production startup fails when no provider is configured. Use `EMAIL_DELIVERY_MODE=outbox` only for tests.
 - Set `PUBLIC_APP_URL` to the frontend URL used in password reset links. Reset tokens are sent by email only and are never returned in API responses.
 - The admin login is created from `ADMIN_EMAIL` and `ADMIN_PASSWORD`. No default password ships with the code. If both are empty, admin login is disabled.
 - Backend deployment should set `API_BASE_URL=https://api.ppoint.online` and `FRONTEND_URL=https://ppoint.online`.
