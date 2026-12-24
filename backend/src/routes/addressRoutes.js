@@ -3,7 +3,8 @@ import City from '../models/City.js';
 import Address from '../models/Address.js';
 import AddressService from '../services/addressService.js';
 import { optionalDeveloperApiAuth } from '../middleware/developerAuth.js';
-import { platformStore } from '../data/platformStore.js';
+import { adminAuth } from '../middleware/adminAuth.js';
+import { platformService } from '../data/platformService.js';
 import { inMemoryStore } from '../data/inMemoryStore.js';
 
 const router = express.Router();
@@ -63,8 +64,12 @@ const handleGenerate = async (req, res) => {
 router.post('/address/generate', optionalDeveloperApiAuth, handleGenerate);
 router.post('/generate-address', optionalDeveloperApiAuth, handleGenerate);
 
-router.get('/plans', (req, res) => {
-  res.json(platformStore.getPublicPlans());
+router.get('/plans', async (req, res) => {
+  try {
+    res.json(await platformService.getPublicPlans());
+  } catch (error) {
+    res.status(error.status || 500).json({ success: false, error: error.message });
+  }
 });
 
 router.get('/countries', (req, res) => {
@@ -165,7 +170,7 @@ router.get('/cities', async (req, res) => {
   }
 });
 
-router.get('/debug/addresses', async (req, res) => {
+router.get('/debug/addresses', adminAuth, async (req, res) => {
   try {
     const data = await Address.getLatestDebug();
     res.json({ success: true, data });

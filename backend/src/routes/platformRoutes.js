@@ -4,9 +4,11 @@ import Address from '../models/Address.js';
 import PublicUsage from '../models/PublicUsage.js';
 import FieldAgent from '../models/FieldAgent.js';
 import { inMemoryStore } from '../data/inMemoryStore.js';
-import { platformStore } from '../data/platformStore.js';
+import { platformService } from '../data/platformService.js';
 import { calculateAddressConfidence, resolveConfidenceLevel } from '../services/addressConfidenceService.js';
 import USSDService from '../services/ussdService.js';
+import pool from '../config/database.js';
+import { adminAuth } from '../middleware/adminAuth.js';
 
 const router = express.Router();
 
@@ -103,8 +105,12 @@ router.get('/community/addresses', (req, res) => {
   res.json(success('Community addresses loaded', data));
 });
 
-router.get('/system/public-config', (req, res) => {
-  res.json(success('Public platform configuration loaded', platformStore.getPublicPlatformConfig()));
+router.get('/system/public-config', async (req, res) => {
+  try {
+    res.json(success('Public platform configuration loaded', await platformService.getPublicPlatformConfig()));
+  } catch (error) {
+    res.status(error.status || 500).json(failure(error.message));
+  }
 });
 
 router.post('/ussd/session', async (req, res) => {
@@ -310,7 +316,7 @@ router.get('/agents/:id/dashboard', async (req, res) => {
   res.json(success('Field agent dashboard loaded', dashboard));
 });
 
-router.post('/agents/:id/withdraw', async (req, res) => {
+router.post('/agents/:id/withdraw', adminAuth, async (req, res) => {
   try {
     const amount = Number(req.body.amount);
     if (isNaN(amount) || amount <= 0) {
@@ -431,8 +437,12 @@ router.post('/agents/:id/addresses', async (req, res) => {
   }
 });
 
-router.get('/monetization/plans', (req, res) => {
-  res.json(success('Platform monetization plans loaded', platformStore.getPlans()));
+router.get('/monetization/plans', async (req, res) => {
+  try {
+    res.json(success('Platform monetization plans loaded', await platformService.getPlans()));
+  } catch (error) {
+    res.status(error.status || 500).json(failure(error.message));
+  }
 });
 
 router.post('/logistics/verify', async (req, res) => {
@@ -794,19 +804,25 @@ router.post('/government/bulk-lookup', async (req, res) => {
   }
 });
 
-router.get('/government/coverage/:state', async (req, res) => {
+router.get('/government/coverage/:state', adminAuth, async (req, res) => {
   try {
     const state = String(req.params.state).trim();
 
     if (inMemoryStore.isEnabled()) {
+      const stateAddresses = inMemoryStore.getAddresses({}).filter((item) => (
+        String(item.state || '').toLowerCase() === state.toLowerCase() && item.moderation_status === 'active'
+      ));
+      const high = stateAddresses.filter((item) => Number(item.confidence_score || 0) >= 85).length;
+      const medium = stateAddresses.filter((item) => Number(item.confidence_score || 0) >= 60 && Number(item.confidence_score || 0) < 85).length;
+      const low = stateAddresses.filter((item) => Number(item.confidence_score || 0) < 60).length;
       return res.json(success('Coverage stats loaded', {
         state,
-        total_addresses: 0,
-        high_confidence: 0,
-        medium_confidence: 0,
-        low_confidence: 0,
-        verified_agents: 0,
-        coverage_percentage: 0,
+        total_addresses: stateAddresses.length,
+        high_confidence: high,
+        medium_confidence: medium,
+        low_confidence: low,
+        verified_agents: inMemoryStore.listAgents().length,
+        coverage_percentage: stateAddresses.length ? Math.round((high / stateAddresses.length) * 100) : 0,
       }));
     }
 
@@ -837,18 +853,23 @@ router.get('/government/coverage/:state', async (req, res) => {
   }
 });
 
-router.get('/government/coverage/lga/:state/:lga', async (req, res) => {
+router.get('/government/coverage/lga/:state/:lga', adminAuth, async (req, res) => {
   try {
     const state = String(req.params.state).trim();
     const lga = String(req.params.lga).trim();
 
     if (inMemoryStore.isEnabled()) {
+      const lgaAddresses = inMemoryStore.getAddresses({}).filter((item) => (
+        String(item.state || '').toLowerCase() === state.toLowerCase()
+        && String(item.community_name || item.city || '').toLowerCase().includes(lga.toLowerCase())
+        && item.moderation_status === 'active'
+      ));
       return res.json(success('LGA coverage stats loaded', {
         state,
         lga,
-        total_addresses: 0,
-        verified_count: 0,
-        agent_count: 0,
+        total_addresses: lgaAddresses.length,
+        verified_count: lgaAddresses.filter((item) => Number(item.confidence_score || 0) >= 85).length,
+        agent_count: inMemoryStore.listAgents().filter((agent) => String(agent.territory || '').toLowerCase().includes(lga.toLowerCase())).length,
       }));
     }
 
@@ -875,7 +896,7 @@ router.get('/government/coverage/lga/:state/:lga', async (req, res) => {
   }
 });
 
-router.post('/government/export/csv', async (req, res) => {
+router.post('/government/export/csv', adminAuth, async (req, res) => {
   try {
     const { state, confidence_threshold = 85, limit = 10000 } = req.body;
 
@@ -892,12 +913,19 @@ router.post('/government/export/csv', async (req, res) => {
     `;
 
     if (inMemoryStore.isEnabled()) {
-      return res.json(success('CSV export prepared', {
-        state,
-        format: 'csv',
-        count: 0,
-        download_url: '/api/platform/government/download-csv',
-      }));
+      const rows = inMemoryStore.getAddresses({}).filter((item) => (
+        String(item.state || '').toLowerCase() === state.toLowerCase()
+        && Number(item.confidence_score || 0) >= confidence_threshold
+        && item.moderation_status === 'active'
+      )).slice(0, limit);
+      const escape = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`;
+      let csv = 'PPOINNT Code,Latitude,Longitude,Landmark,City,Community,Confidence Score,Verification Count\n';
+      rows.forEach((a) => {
+        csv += `${escape(a.code || a.ppoint_code)},${a.latitude},${a.longitude},${escape(a.landmark)},${escape(a.city)},${escape(a.community_name)},${Number(a.confidence_score || 0)},${Number(a.verification_count || 0)}\n`;
+      });
+      res.setHeader('Content-Type', 'text/csv');
+      res.setHeader('Content-Disposition', `attachment; filename="ppoinnt_${state}_${Date.now()}.csv"`);
+      return res.send(csv);
     }
 
     const result = await pool.query(query, [state, confidence_threshold, limit]);
@@ -916,18 +944,24 @@ router.post('/government/export/csv', async (req, res) => {
   }
 });
 
-router.get('/government/stats/:state', async (req, res) => {
+router.get('/government/stats/:state', adminAuth, async (req, res) => {
   try {
     const state = String(req.params.state).trim();
 
     if (inMemoryStore.isEnabled()) {
+      const rows = inMemoryStore.getAddresses({}).filter((item) => (
+        String(item.state || '').toLowerCase() === state.toLowerCase() && item.moderation_status === 'active'
+      ));
+      const monthStart = new Date();
+      monthStart.setDate(1);
+      monthStart.setHours(0, 0, 0, 0);
       return res.json(success('Government dashboard stats loaded', {
         state,
-        total_addresses: 0,
-        agents_active: 0,
-        average_confidence: 0,
-        addresses_this_month: 0,
-        verification_events: 0,
+        total_addresses: rows.length,
+        agents_active: inMemoryStore.listAgents().length,
+        average_confidence: rows.length ? Math.round(rows.reduce((sum, item) => sum + Number(item.confidence_score || 0), 0) / rows.length) : 0,
+        addresses_this_month: rows.filter((item) => new Date(item.created_at).getTime() >= monthStart.getTime()).length,
+        verification_events: rows.reduce((sum, item) => sum + Number(item.verification_count || 0), 0),
       }));
     }
 

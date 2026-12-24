@@ -1,30 +1,35 @@
-import { platformStore } from '../data/platformStore.js';
+import { platformService } from '../data/platformService.js';
 import { getBearerToken } from './adminAuth.js';
 
-export const requireDeveloperSessionAuth = (req, res, next) => {
-  const token = getBearerToken(req.headers.authorization);
-  const developer = token ? platformStore.getDeveloperBySession(token) : null;
+export const requireDeveloperSessionAuth = async (req, res, next) => {
+  try {
+    const token = getBearerToken(req.headers.authorization);
+    const developer = token && !token.startsWith('pk_') ? await platformService.getDeveloperBySession(token) : null;
 
-  if (!developer) {
-    return res.status(401).json({ success: false, error: 'Unauthorized developer session' });
+    if (!developer) {
+      return res.status(401).json({ status: 'error', success: false, error: 'Unauthorized developer session' });
+    }
+
+    req.developer = developer;
+    req.developerToken = token;
+    return next();
+  } catch (error) {
+    return next(error);
   }
-
-  req.developer = developer;
-  next();
 };
 
-export const optionalDeveloperApiAuth = (req, res, next) => {
+export const optionalDeveloperApiAuth = async (req, res, next) => {
   const token = getBearerToken(req.headers.authorization);
-  if (!token) {
+  if (!token || !token.startsWith('pk_')) {
     return next();
   }
 
   try {
-    const data = platformStore.consumeApiUsage(token);
+    const data = await platformService.consumeApiUsage(token);
     req.apiDeveloper = data.developer;
     req.apiUsage = data.usage;
-    next();
+    return next();
   } catch (error) {
-    res.status(error.status || 401).json({ success: false, error: error.message });
+    return res.status(error.status || 401).json({ success: false, error: error.message, code: error.code });
   }
 };

@@ -14,8 +14,18 @@ const I = {
   search: () => <svg width="18" height="18" viewBox="0 0 24 24" fill="none"><circle cx="11" cy="11" r="7" stroke="currentColor" strokeWidth="1.8"/><path d="M20 20l-3.5-3.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/></svg>,
 };
 
+const getAdminHeaders = () => {
+  try {
+    const token = localStorage.getItem('admin_token');
+    return token ? { Authorization: `Bearer ${token}` } : {};
+  } catch {
+    return {};
+  }
+};
+
 export default function AdminGovernmentPage() {
   const navigate = useNavigate();
+  const headers = getAdminHeaders();
   const [tab, setTab] = useState('dashboard');
   const [state, setState] = useState('Lagos');
   const [stats, setStats] = useState(null);
@@ -29,8 +39,8 @@ export default function AdminGovernmentPage() {
     const fetchData = async () => {
       try {
         const [statsRes, coverageRes] = await Promise.all([
-          api.get(`/platform/government/stats/${state}`),
-          api.get(`/platform/government/coverage/${state}`),
+          api.get(`/platform/government/stats/${state}`, { headers }),
+          api.get(`/platform/government/coverage/${state}`, { headers }),
         ]);
         setStats(statsRes.data.data);
         setCoverage(coverageRes.data.data);
@@ -47,7 +57,7 @@ export default function AdminGovernmentPage() {
     setLoading(true);
     try {
       const codes = bulkCodes.split('\n').map(c => c.trim().toUpperCase()).filter(Boolean);
-      const res = await api.post('/platform/government/bulk-lookup', { codes, confidence_threshold: 85 });
+      const res = await api.post('/platform/government/bulk-lookup', { codes, confidence_threshold: 85 }, { headers });
       setBulkResults(res.data.data);
     } catch (err) {
       console.error('Bulk lookup failed', err);
@@ -59,7 +69,7 @@ export default function AdminGovernmentPage() {
   const handleExportCSV = async () => {
     setExporting(true);
     try {
-      const res = await api.post('/platform/government/export/csv', { state, confidence_threshold: 85 });
+      const res = await api.post('/platform/government/export/csv', { state, confidence_threshold: 85 }, { headers, responseType: 'blob' });
       // Trigger download
       const url = window.URL.createObjectURL(new Blob([res.data]));
       const link = document.createElement('a');
@@ -67,7 +77,7 @@ export default function AdminGovernmentPage() {
       link.setAttribute('download', `ppoinnt_${state}_${Date.now()}.csv`);
       document.body.appendChild(link);
       link.click();
-      link.parentChild.removeChild(link);
+      link.remove();
     } catch (err) {
       console.error('Export failed', err);
     } finally {

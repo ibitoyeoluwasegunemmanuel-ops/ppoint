@@ -14,7 +14,7 @@ async function initAgentApplicationsTable() {
         country VARCHAR(100) NOT NULL,
         state VARCHAR(100) NOT NULL,
         experience INTEGER NOT NULL,
-        references TEXT,
+        "references" TEXT,
         documents JSONB DEFAULT '[]'::jsonb,
         status VARCHAR(50) DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
         score INTEGER,

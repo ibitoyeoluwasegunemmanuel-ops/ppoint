@@ -1,6 +1,7 @@
 import express from 'express';
 import AgentApplicationService from '../services/agentApplicationService.js';
 import AgentApplication from '../models/AgentApplication.js';
+import { adminAuth } from '../middleware/adminAuth.js';
 
 const router = express.Router();
 
@@ -22,7 +23,7 @@ router.post('/agent-applications', async (req, res) => {
 });
 
 // GET /api/agent-applications - Get all applications (admin)
-router.get('/agent-applications', async (req, res) => {
+router.get('/agent-applications', adminAuth, async (req, res) => {
   try {
     const filters = {
       status: req.query.status,
@@ -39,7 +40,7 @@ router.get('/agent-applications', async (req, res) => {
 });
 
 // GET /api/agent-applications/stats - Get statistics
-router.get('/agent-applications/stats', async (req, res) => {
+router.get('/agent-applications/stats', adminAuth, async (req, res) => {
   try {
     const result = await AgentApplicationService.getStatistics();
     res.json(result);
@@ -50,7 +51,7 @@ router.get('/agent-applications/stats', async (req, res) => {
 });
 
 // GET /api/agent-applications/:id - Get single application
-router.get('/agent-applications/:id', async (req, res) => {
+router.get('/agent-applications/:id', adminAuth, async (req, res) => {
   try {
     const result = await AgentApplicationService.getApplication(req.params.id);
     if (!result.success) {
@@ -64,7 +65,7 @@ router.get('/agent-applications/:id', async (req, res) => {
 });
 
 // GET /api/agent-applications/user/:userId - Get user's applications
-router.get('/agent-applications/user/:userId', async (req, res) => {
+router.get('/agent-applications/user/:userId', adminAuth, async (req, res) => {
   try {
     const result = await AgentApplicationService.getUserApplications(req.params.userId);
     res.json(result);
@@ -75,7 +76,7 @@ router.get('/agent-applications/user/:userId', async (req, res) => {
 });
 
 // PATCH /api/agent-applications/:id/approve - Approve application
-router.patch('/agent-applications/:id/approve', async (req, res) => {
+router.patch('/agent-applications/:id/approve', adminAuth, async (req, res) => {
   try {
     const { reviewedBy, notes } = req.body;
 
@@ -101,7 +102,7 @@ router.patch('/agent-applications/:id/approve', async (req, res) => {
 });
 
 // PATCH /api/agent-applications/:id/reject - Reject application
-router.patch('/agent-applications/:id/reject', async (req, res) => {
+router.patch('/agent-applications/:id/reject', adminAuth, async (req, res) => {
   try {
     const { reviewedBy, notes } = req.body;
 
@@ -127,7 +128,7 @@ router.patch('/agent-applications/:id/reject', async (req, res) => {
 });
 
 // POST /api/agent-applications/mock/generate - Generate mock data (dev only)
-router.post('/agent-applications/mock/generate', async (req, res) => {
+router.post('/agent-applications/mock/generate', adminAuth, async (req, res) => {
   try {
     // Check if in development
     if (process.env.NODE_ENV === 'production') {

@@ -1,7 +1,9 @@
 import express from 'express';
+import { platformService } from './data/platformService.js';
+import { distributedRateLimit } from './services/rateLimitService.js';
+import { isEmailDeliveryConfigured } from './services/emailService.js';
 import cors from 'cors';
 import helmet from 'helmet';
-import rateLimit from 'express-rate-limit';
 import dotenv from 'dotenv';
 import { fileURLToPath } from 'node:url';
 import { initDatabase } from './scripts/initDatabase.js';
@@ -40,12 +42,14 @@ import searchRoutes from './routes/searchRoutes.js';
 import exportRoutes from './routes/exportRoutes.js';
 import webhookRoutes from './routes/webhookRoutes.js';
 import twoFactorRoutes from './routes/twoFactorRoutes.js';
+import publicApiRoutes from './routes/publicApiRoutes.js';
 
 dotenv.config();
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 const isProd = process.env.NODE_ENV === 'production';
+app.set('trust proxy', process.env.TRUST_PROXY === 'false' ? false : 1);
 
 const allowedOrigins = [
   process.env.FRONTEND_URL,
@@ -74,14 +78,18 @@ app.use(cors({
     callback(new Error('Not allowed by CORS'));
   },
 }));
-app.use(express.json());
+app.use(express.json({ limit: '512kb' }));
 
-const limiter = rateLimit({
+const limiter = distributedRateLimit({
+  name: 'public-api',
   windowMs: 15 * 60 * 1000,
-  max: 100
+  limit: 300,
+  skip: (req) => req.originalUrl.startsWith('/api/v1'),
+  message: 'Too many requests from this address. Try again later.',
 });
 
 app.use('/api/', limiter);
+app.use('/api/v1', publicApiRoutes);
 app.use('/api', addressRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/auth', authRoutes);
@@ -121,9 +129,34 @@ app.get('/health', (req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });
 });
 
+app.use((err, req, res, next) => {
+  if (res.headersSent) {
+    return next(err);
+  }
+  if (err?.type === 'entity.too.large') {
+    return res.status(413).json({ status: 'error', success: false, code: 'payload_too_large', error: 'Request body is too large.' });
+  }
+  if (err instanceof SyntaxError && err.status === 400 && 'body' in err) {
+    return res.status(400).json({ status: 'error', success: false, code: 'invalid_json', error: 'Request body is not valid JSON.' });
+  }
+  if (err?.message === 'Not allowed by CORS') {
+    return res.status(403).json({ status: 'error', success: false, code: 'cors_blocked', error: 'Origin is not allowed.' });
+  }
+  console.error('Unhandled request error:', err?.message || err);
+  return res.status(statusFromError(err)).json({ status: 'error', success: false, error: 'Internal server error' });
+});
+
+const statusFromError = (err) => (Number.isInteger(err?.status) && err.status >= 400 && err.status < 600 ? err.status : 500);
+
 export const startServer = async () => {
-  if (process.env.USE_IN_MEMORY_DB !== 'true' && process.env.INIT_DB_ON_START === 'true') {
-    await initDatabase();
+  if (process.env.NODE_ENV === 'production' && !isEmailDeliveryConfigured()) {
+    throw new Error('Email delivery is not configured. Set RESEND_API_KEY + EMAIL_FROM, SMTP_HOST + EMAIL_FROM, or EMAIL_WEBHOOK_URL.');
+  }
+  if (process.env.USE_IN_MEMORY_DB !== 'true') {
+    if (process.env.INIT_DB_ON_START === 'true') {
+      await initDatabase();
+    }
+    await platformService.initializePlatformStorage();
   }
 
   app.listen(PORT, '0.0.0.0', () => {
