@@ -21,8 +21,8 @@ Use these values:
 
 Environment variables:
 
-- `ADMIN_EMAIL` = `ibitoyeoluwasegunemmanuel@gmail.com`
-- `ADMIN_PASSWORD` = `Clause01!`
+- `ADMIN_EMAIL` = `admin@example.com`
+- `ADMIN_PASSWORD` = `replace-with-a-strong-admin-password`
 - `DATABASE_URL` = your PostgreSQL connection string if you want persistent PPOINNT records
 - `VITE_API_BASE_URL` = `/api` if you want to force the default same-origin route
 
@@ -68,8 +68,8 @@ Environment variables to add in Render:
 
 - `DATABASE_URL` = your Supabase PostgreSQL connection string
 - `ADMIN_TOKEN` = your secret admin token
-- `ADMIN_EMAIL` = `ibitoyeoluwasegunemmanuel@gmail.com`
-- `ADMIN_PASSWORD` = `Clause01!`
+- `ADMIN_EMAIL` = `admin@example.com`
+- `ADMIN_PASSWORD` = `replace-with-a-strong-admin-password`
 - `API_BASE_URL` = `https://api.ppoint.online`
 - `FRONTEND_URL` = `https://ppoint.online`
 - `NODE_ENV` = `production`

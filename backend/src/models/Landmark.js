@@ -40,7 +40,7 @@ class Landmark {
     }
     const query = `
       INSERT INTO landmarks (name, type, latitude, longitude, city, state, country, location)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, ST_SetSRID(ST_MakePoint($4, $3), 4326))
+      VALUES ($1, $2, $3, $4, $5, $6, $7, ST_SetSRID(ST_MakePoint(($4)::numeric::double precision, ($3)::numeric::double precision), 4326))
       RETURNING *
     `;
     const result = await pool.query(query, [

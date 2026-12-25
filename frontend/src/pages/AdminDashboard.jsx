@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { PLACE_TYPES } from '../constants/placeTypes';
 import { Link, useNavigate } from 'react-router-dom';
 import { CircleMarker, MapContainer, Polygon, Popup, TileLayer } from 'react-leaflet';
@@ -169,6 +169,13 @@ export default function AdminDashboard() {
   const [forgotPasswordEmail, setForgotPasswordEmail] = useState('');
   const [resetToken, setResetToken] = useState('');
   const [resetPasswordValue, setResetPasswordValue] = useState('');
+  useEffect(() => {
+    const tokenFromLink = new URLSearchParams(window.location.search).get('resetToken');
+    if (tokenFromLink) {
+      setResetToken(tokenFromLink);
+      setShowForgotPassword(true);
+    }
+  }, []);
   const [showForgotPassword, setShowForgotPassword] = useState(false);
   const [activeTab, setActiveTab] = useState('overview');
   const [overview, setOverview] = useState(null);
@@ -224,6 +231,23 @@ export default function AdminDashboard() {
   }, []);
 
   const headers = useMemo(() => (token ? { Authorization: `Bearer ${token}` } : {}), [token]);
+  const handleAdminLogout = useCallback(async () => {
+    try {
+      if (token) {
+        await api.post('/admin/auth/logout', {}, { headers: { Authorization: `Bearer ${token}` } });
+      }
+    } catch {
+      // The local session is cleared even if the server session already expired.
+    }
+    try {
+      localStorage.removeItem('admin_token');
+      localStorage.removeItem('admin_user');
+    } catch {
+      // Ignore storage errors.
+    }
+    setToken('');
+    setAdminProfile(null);
+  }, [token]);
   // Robust permissions check: handle missing/malformed adminProfile
   const permissions = adminProfile?.permissions || (adminProfile?.role && rolePermissions[adminProfile.role]) || (adminProfile ? rolePermissions['Super Admin'] : []);
   const visibleTabs = Array.isArray(permissions) ? tabs.filter((tab) => permissions.includes(tab.id)) : [];
@@ -233,18 +257,12 @@ export default function AdminDashboard() {
       <div className="text-red-500 p-8 text-center">
         <h2 className="text-2xl font-bold mb-4">Admin profile is missing, invalid, or incomplete</h2>
         <p className="mb-4">Your session may have expired, there was a login error, or your admin profile is malformed.<br/>Please log in again. If this persists, contact support.</p>
-        <div className="mb-2 text-xs text-stone-400">[Debug] Token: {JSON.stringify(token)}</div>
         <pre className="bg-red-100 text-red-700 rounded p-2 text-xs overflow-x-auto max-w-xl mx-auto mb-4" style={{textAlign:'left'}}>
           {JSON.stringify(adminProfile, null, 2)}
         </pre>
         <button
           className="rounded-full bg-stone-950 px-5 py-3 font-semibold text-white"
-          onClick={() => {
-            localStorage.removeItem('admin_token');
-            localStorage.removeItem('admin_user');
-            setToken('');
-            setAdminProfile(null);
-          }}
+          onClick={handleAdminLogout}
         >Logout</button>
       </div>
     );
@@ -256,18 +274,12 @@ export default function AdminDashboard() {
       <div className="text-red-500 p-8 text-center">
         <h2 className="text-2xl font-bold mb-4">Dashboard failed to load</h2>
         <p className="mb-4">No admin tabs are available. This may be due to a malformed profile, missing permissions, or a backend error.</p>
-        <div className="mb-2 text-xs text-stone-400">[Debug] Token: {JSON.stringify(token)}</div>
         <pre className="bg-red-100 text-red-700 rounded p-2 text-xs overflow-x-auto max-w-xl mx-auto mb-4" style={{textAlign:'left'}}>
           {JSON.stringify(adminProfile, null, 2)}
         </pre>
         <button
           className="rounded-full bg-stone-950 px-5 py-3 font-semibold text-white"
-          onClick={() => {
-            localStorage.removeItem('admin_token');
-            localStorage.removeItem('admin_user');
-            setToken('');
-            setAdminProfile(null);
-          }}
+          onClick={handleAdminLogout}
         >Logout</button>
       </div>
     );
@@ -472,8 +484,6 @@ export default function AdminDashboard() {
       // Store token in localStorage
       localStorage.setItem('admin_token', nextToken);
       localStorage.setItem('admin_user', JSON.stringify(nextAdmin));
-      // Store token in cookie (fallback for mobile)
-      document.cookie = `admin_token=${nextToken}; path=/; SameSite=Lax; max-age=86400`;
       setToken(nextToken);
       setAdminProfile(nextAdmin);
       setNotice('Admin session established.');
@@ -501,8 +511,8 @@ export default function AdminDashboard() {
 
     try {
       const response = await api.post('/auth/forgot-password', { email: forgotPasswordEmail });
-      setResetToken(response.data.reset_token || '');
-      setNotice(`Reset token created. Use this token to complete password reset: ${response.data.reset_token}`);
+      setResetToken('');
+      setNotice(response.data.message || 'If that email belongs to an admin account, password reset instructions have been emailed.');
     } catch (requestError) {
       setError(requestError.response?.data?.error || 'Unable to create password reset token.');
     } finally {
@@ -521,7 +531,11 @@ export default function AdminDashboard() {
       setNotice(response.data.message || 'Password reset successful.');
       setShowForgotPassword(false);
       setLoginForm((previous) => ({ ...previous, password: resetPasswordValue }));
+      setResetToken('');
       setResetPasswordValue('');
+      if (window.location.search.includes('resetToken=')) {
+        window.history.replaceState({}, '', '/admin');
+      }
     } catch (requestError) {
       setError(requestError.response?.data?.error || 'Unable to reset password.');
     } finally {
@@ -778,7 +792,6 @@ export default function AdminDashboard() {
         <p className="text-sm uppercase tracking-[0.35em] text-amber-600">Admin Login</p>
         <h1 className="mt-4 text-3xl font-black text-stone-950">Platform Control System</h1>
         <p className="mt-3 text-stone-600">Use admin email and password to access addresses, developers, payments, plans, regions, and settings.</p>
-        <div className="mt-2 text-xs text-stone-400">[Debug] Token: {JSON.stringify(token)}</div>
         {scriptError && <div className="mt-4 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">Script error: {scriptError}</div>}
         {error && (
           <div className="mt-4 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
@@ -798,10 +811,11 @@ export default function AdminDashboard() {
             <form onSubmit={handleForgotPassword} className="space-y-4">
               <h2 className="text-lg font-bold text-stone-950">Forgot Password</h2>
               <input value={forgotPasswordEmail} onChange={(event) => setForgotPasswordEmail(event.target.value)} className={inputClassName} placeholder="Admin email" />
-              <button disabled={loading} className="rounded-2xl bg-stone-950 px-5 py-3 font-semibold text-white disabled:opacity-50">Send Reset Token</button>
+              <button disabled={loading} className="rounded-2xl bg-stone-950 px-5 py-3 font-semibold text-white disabled:opacity-50">Send Reset Link</button>
             </form>
             <form onSubmit={handleResetPassword} className="mt-6 space-y-4">
               <h3 className="text-base font-bold text-stone-950">Reset Password</h3>
+              <p className="text-xs text-stone-500">Paste the token from the reset email, or open the email link directly.</p>
               <input value={resetToken} onChange={(event) => setResetToken(event.target.value)} className={inputClassName} placeholder="Reset token" />
               <input type="password" value={resetPasswordValue} onChange={(event) => setResetPasswordValue(event.target.value)} className={inputClassName} placeholder="New password" />
               <button disabled={loading} className="rounded-2xl bg-emerald-600 px-5 py-3 font-semibold text-white disabled:opacity-50">Reset Password</button>
@@ -822,7 +836,7 @@ export default function AdminDashboard() {
           <p className="mt-3 text-stone-300">Control developers, API usage, subscription plans, payments, regions, and system configuration without code changes.</p>
           <p className="mt-2 text-sm text-stone-400">Signed in as {adminProfile?.role || 'Super Admin'}</p>
         </div>
-        <button onClick={() => { localStorage.removeItem('admin_token'); localStorage.removeItem('admin_user'); setToken(''); setAdminProfile(null); }} className="rounded-full border border-white/10 bg-white/5 px-5 py-3 text-sm font-semibold text-white">Logout</button>
+        <button onClick={handleAdminLogout} className="rounded-full border border-white/10 bg-white/5 px-5 py-3 text-sm font-semibold text-white">Logout</button>
       </div>
 
       {error && (
@@ -1497,31 +1511,7 @@ export default function AdminDashboard() {
             </div>
           </div>
 
-          <div className="rounded-[2rem] border border-white/10 bg-white p-6 text-stone-900 shadow-xl shadow-black/20">
-            <h2 className="text-2xl font-black text-stone-950">Live Logistics Status</h2>
-            <div className="mt-6 space-y-4">
-               <div className="flex items-center justify-between rounded-2xl border border-stone-100 bg-stone-50 p-4">
-                  <div>
-                    <p className="font-black text-stone-950">LAG-DRIVER-01</p>
-                    <p className="text-xs font-bold text-emerald-500 uppercase tracking-widest">Active • Navigating</p>
-                  </div>
-                  <div className="text-right">
-                    <p className="text-sm font-bold text-stone-500">Target</p>
-                    <p className="font-black text-stone-800">PPT-NG-LAG-IKD-01</p>
-                  </div>
-               </div>
-               <div className="flex items-center justify-between rounded-2xl border border-stone-100 bg-stone-50 p-4 opacity-50">
-                  <div>
-                    <p className="font-black text-stone-950">LAG-DRIVER-04</p>
-                    <p className="text-xs font-bold text-stone-400 uppercase tracking-widest">Offline</p>
-                  </div>
-                  <div className="text-right">
-                    <p className="text-sm font-bold text-stone-500">Last Seen</p>
-                    <p className="font-black text-stone-800">2h ago</p>
-                  </div>
-               </div>
-            </div>
-          </div>
+
         </div>
       )}
       </div>

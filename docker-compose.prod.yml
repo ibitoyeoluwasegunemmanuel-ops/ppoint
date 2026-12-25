@@ -31,6 +31,17 @@ services:
       GRID_SIZE: 20
       PROXIMITY_RADIUS: 15
       FRONTEND_URL: https://ppoint.online
+      PUBLIC_APP_URL: ${PUBLIC_APP_URL:-https://ppoint.online}
+      TRUST_PROXY: ${TRUST_PROXY:-1}
+      REDIS_URL: ${REDIS_URL:-}
+      EMAIL_FROM: ${EMAIL_FROM:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      EMAIL_WEBHOOK_URL: ${EMAIL_WEBHOOK_URL:-}
+      EMAIL_WEBHOOK_SECRET: ${EMAIL_WEBHOOK_SECRET:-}
       USE_IN_MEMORY_DB: 'false'
       NODE_ENV: production
     depends_on:

@@ -36,6 +36,8 @@ CREATE TABLE IF NOT EXISTS building_claims (
     claimed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 CREATE EXTENSION IF NOT EXISTS postgis;
+CREATE EXTENSION IF NOT EXISTS cube;
+CREATE EXTENSION IF NOT EXISTS earthdistance;
 
 CREATE TABLE IF NOT EXISTS continents (
     id SERIAL PRIMARY KEY,
@@ -448,7 +450,7 @@ CREATE TABLE IF NOT EXISTS agent_applications (
     country VARCHAR(100) NOT NULL,
     state VARCHAR(100) NOT NULL,
     experience INTEGER NOT NULL,
-    references TEXT,
+    "references" TEXT,
     documents JSONB DEFAULT '[]'::jsonb,
     status VARCHAR(50) DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
     score INTEGER,
@@ -590,7 +592,7 @@ CREATE TABLE IF NOT EXISTS subscriptions (
 -- Create indexes for payments
 CREATE INDEX IF NOT EXISTS idx_payments_developer_id ON payments(developer_id);
 CREATE INDEX IF NOT EXISTS idx_payments_status ON payments(status);
-CREATE INDEX IF NOT EXISTS idx_payments_reference ON payments(reference);
+CREATE INDEX IF NOT EXISTS idx_payments_reference ON payments(proof_reference);
 CREATE INDEX IF NOT EXISTS idx_payments_created_at ON payments(created_at DESC);
 
 -- Create indexes for invoices

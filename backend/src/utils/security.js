@@ -16,7 +16,13 @@ const verifyPasswordWithScrypt = (password, storedHash) => {
 
   const [salt, hash] = storedHash.split(':');
   const computedHash = crypto.scryptSync(password, salt, 64).toString('hex');
-  return crypto.timingSafeEqual(Buffer.from(hash, 'hex'), Buffer.from(computedHash, 'hex'));
+  const storedBuffer = Buffer.from(hash, 'hex');
+  const computedBuffer = Buffer.from(computedHash, 'hex');
+  if (storedBuffer.length !== computedBuffer.length) {
+    return false;
+  }
+
+  return crypto.timingSafeEqual(storedBuffer, computedBuffer);
 };
 
 export const hashPassword = (password) => {
@@ -41,7 +47,14 @@ export const createResetToken = (prefix = 'rst') => `${prefix}_${crypto.randomBy
 
 export const createSessionToken = (prefix = 'sess') => `${prefix}_${crypto.randomBytes(24).toString('hex')}`;
 
-export const createApiKey = () => `pk_live_${crypto.randomBytes(12).toString('hex')}`;
+export const createApiKey = (environment = 'live') => {
+  const normalizedEnvironment = environment === 'test' ? 'test' : 'live';
+  return `pk_${normalizedEnvironment}_${crypto.randomBytes(24).toString('hex')}`;
+};
+
+export const hashApiKey = (apiKey) => crypto.createHash('sha256').update(String(apiKey || '')).digest('hex');
+
+export const getApiKeyEnvironment = (apiKey) => (String(apiKey || '').startsWith('pk_test_') ? 'test' : 'live');
 
 export const maskApiKey = (apiKey) => {
   if (!apiKey) {

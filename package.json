@@ -11,7 +11,9 @@
     "express-rate-limit": "^7.5.0",
     "geolib": "^3.3.4",
     "helmet": "^8.1.0",
-    "pg": "^8.13.3"
+    "pg": "^8.13.3",
+    "qrcode": "^1.5.4",
+    "speakeasy": "^2.0.0"
   },
   "scripts": {
     "build": "npm install --prefix frontend && npm run build --prefix frontend && node scripts/prepare-vercel-dist.mjs"

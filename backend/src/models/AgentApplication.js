@@ -12,7 +12,7 @@ export default class AgentApplication {
 
     const { rows } = await pool.query(
       `INSERT INTO agent_applications
-       (user_id, name, email, phone, country, state, experience, references, documents, status, applied_date, created_at)
+       (user_id, name, email, phone, country, state, experience, "references", documents, status, applied_date, created_at)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
        RETURNING *`,
       [userId, name, email, phone, country, state, experience, references, JSON.stringify(documents || []), status, appliedDate, new Date()]

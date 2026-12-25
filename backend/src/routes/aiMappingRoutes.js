@@ -27,7 +27,7 @@ import { reverseGeocodeLocation } from '../services/reverseGeocodingService.js';
 import { enrichLocationWithOsmData } from '../services/osmAddressingService.js';
 import Road from '../models/Road.js';
 import Landmark from '../models/Landmark.js';
-import { calculateRouteConfidence } from '../data/driverIntelligenceStore.js';
+import { calculateRoute } from '../services/routeService.js';
 
 const router = express.Router();
 
@@ -379,149 +379,14 @@ router.post('/route', async (req, res) => {
     return res.status(400).json(err('start_lat, start_lng, end_lat, end_lng are required'));
   }
 
-  // Map transport mode to OSRM profile
-  const osrmProfiles = {
-    'driving': 'car',
-    'driving-car': 'car',
-    'car': 'car',
-    'motorcycle': 'car',
-    'walking': 'foot',
-    'foot': 'foot',
-    'cycling': 'bike',
-    'bike': 'bike',
-    'public-transport': 'car',
-    'transit': 'car',
-  };
-  const osrmProfile = osrmProfiles[mode] || 'car';
-
-  // Try OSRM public demo (free, Africa-capable)
-  const osrmUrl = `https://router.project-osrm.org/route/v1/${osrmProfile}/${startLng},${startLat};${endLng},${endLat}?overview=full&geometries=geojson&steps=true&annotations=false`;
-
   try {
-    const response = await fetch(osrmUrl, {
-      headers: { 'User-Agent': 'PPOINNT-Platform/1.0' },
-      signal: AbortSignal.timeout(8000),
-    });
-
-    if (!response.ok) throw new Error(`OSRM returned ${response.status}`);
-    const data = await response.json();
-
-    if (data.code !== 'Ok' || !data.routes?.length) {
-      throw new Error('No route found by routing engine');
-    }
-
-    const route = data.routes[0];
-    const coords = route.geometry.coordinates.map(([lng2, lat2]) => [lat2, lng2]);
-    const distanceM = route.distance;
-    const durationS = route.duration;
-
-    // Fetch landmarks near the route for instruction enrichment
-    const nearbyLandmarks = await Landmark.findNearby(endLat, endLng, 1000);
-
-    // Extract turn-by-turn steps
-    const steps = [];
-    for (const leg of route.legs || []) {
-      for (const step of leg.steps || []) {
-        const maneuver = step.maneuver || {};
-        const stepLat = maneuver.location ? maneuver.location[1] : null;
-        const stepLng = maneuver.location ? maneuver.location[0] : null;
-        
-        let instruction = step.name
-          ? `${formatManeuver(maneuver.type, maneuver.modifier)} onto ${step.name}`
-          : formatManeuver(maneuver.type, maneuver.modifier);
-
-        // Landmark enrichment
-        if (stepLat && stepLng) {
-          const closeLandmark = nearbyLandmarks.find(l => {
-            const d = calculateDistance(stepLat, stepLng, l.latitude, l.longitude);
-            return d < 50; // Landmark within 50m of turn
-          });
-          if (closeLandmark) {
-            instruction += ` (after ${closeLandmark.name})`;
-          }
-        }
-
-        steps.push({
-          instruction,
-          maneuver_type: maneuver.type || 'turn',
-          maneuver_modifier: maneuver.modifier || null,
-          distance: step.distance,
-          duration: step.duration,
-          name: step.name || null,
-          mode: step.mode || osrmProfile,
-          location: maneuver.location ? [maneuver.location[1], maneuver.location[0]] : null,
-        });
-      }
-    }
-
-    const confidence = calculateRouteConfidence(startLat, startLng, endLat, endLng, mode, coords);
-
-    return res.json(ok({
-      polyline: coords,
-      distance: distanceM,
-      duration: durationS,
-      distance_km: +(distanceM / 1000).toFixed(2),
-      duration_minutes: +(durationS / 60).toFixed(1),
-      estimated_arrival: new Date(Date.now() + durationS * 1000).toISOString(),
-      transport_mode: mode,
-      steps,
-      source: 'osrm',
-      confidence,
-    }, 'Route calculated'));
-  } catch (osrmError) {
-    // Fallback to OpenRouteService if API key is configured
-    const orsKey = process.env.OPENROUTESERVICE_API_KEY;
-    if (orsKey) {
-      try {
-        const orsProfile = mode.includes('walk') || mode === 'foot' ? 'foot-walking' : 'driving-car';
-        const orsUrl = `https://api.openrouteservice.org/v2/directions/${orsProfile}`;
-        const orsResponse = await fetch(orsUrl, {
-          method: 'POST',
-          headers: {
-            Authorization: orsKey,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            coordinates: [[startLng, startLat], [endLng, endLat]],
-          }),
-          signal: AbortSignal.timeout(8000),
-        });
-
-        if (!orsResponse.ok) throw new Error(`ORS returned ${orsResponse.status}`);
-        const orsData = await orsResponse.json();
-        const feature = orsData.features?.[0];
-        if (!feature) throw new Error('No route from ORS');
-
-        const coords = feature.geometry.coordinates.map(([lng2, lat2]) => [lat2, lng2]);
-        const summary = feature.properties.summary;
-        const orsSteps = feature.properties.segments?.[0]?.steps?.map(s => ({
-          instruction: s.instruction,
-          distance: s.distance,
-          duration: s.duration,
-          name: s.name || null,
-          maneuver_type: 'turn',
-          maneuver_modifier: null,
-          mode,
-        })) || [];
-
-        return res.json(ok({
-          polyline: coords,
-          distance: summary.distance,
-          duration: summary.duration,
-          distance_km: +(summary.distance / 1000).toFixed(2),
-          duration_minutes: +(summary.duration / 60).toFixed(1),
-          estimated_arrival: new Date(Date.now() + summary.duration * 1000).toISOString(),
-          transport_mode: mode,
-          steps: orsSteps,
-          source: 'openrouteservice',
-        }, 'Route calculated'));
-      } catch {
-        // fall through to synthetic route
-      }
-    }
-
-    // Last resort: synthetic straight-line route estimate
-    return res.json(ok(syntheticRoute(startLat, startLng, endLat, endLng, mode), 'Estimated route (straight-line, routing engine unavailable)'));
+    const route = await calculateRoute({ startLat, startLng, endLat, endLng, mode });
+    const message = route.source === 'estimated'
+      ? 'Estimated route (straight-line, routing engine unavailable)'
+      : 'Route calculated';
+    return res.json(ok(route, message));
+  } catch (error) {
+    return res.status(500).json(err(error.message));
   }
 });
 

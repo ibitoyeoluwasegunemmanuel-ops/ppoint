@@ -8,7 +8,9 @@ on:
 
 jobs:
   backend:
-    runs-on: ubuntu-latest
+    # Ubuntu 24.04 provides PostgreSQL 16 and PostGIS 3 packages in its
+    # default apt sources. ubuntu-latest moved to Ubuntu 26.04, which does not.
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: backend
@@ -28,6 +30,23 @@ jobs:
 
       - name: Verify backend syntax
         run: node --check src/app.js
+
+      - name: Run backend API, password reset, and email config tests
+        run: npm test
+
+      - name: Install Redis and PostGIS for staging tests
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y redis-server postgresql-16 postgis postgresql-16-postgis-3
+
+      - name: Run Redis distributed rate-limit tests
+        run: REDIS_SERVER_BIN=/usr/bin/redis-server npm run test:redis
+
+      - name: Run PostGIS staging and geographic regression tests
+        run: |
+          POSTGIS_PG_BIN="$(dirname "$(find /usr/lib/postgresql -name initdb -type f | sort -V | tail -1)")"
+          echo "Using PostgreSQL binaries from $POSTGIS_PG_BIN"
+          POSTGIS_PG_BIN="$POSTGIS_PG_BIN" npm run test:postgis
 
   frontend:
     runs-on: ubuntu-latest
